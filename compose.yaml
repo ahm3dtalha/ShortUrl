@@ -1,0 +1,88 @@
+name: shorturl
+
+services:
+  nginx:
+    image: nginx:1.27-alpine          # pinned: no surprise upgrades
+    ports:
+      - "${HTTP_PORT:-8080}:80"       # the ONLY published port of the stack
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    networks: [frontend]
+    healthcheck:
+      # 127.0.0.1 not localhost: avoids IPv6 resolution issues
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  app:
+    # No "build" here: shared file describes what runs; dev override adds build
+    image: ${APP_IMAGE:-shorturl-app:1.0}
+    environment:
+      DB_HOST: db
+      DB_NAME: shorturl
+      DB_USER: shorturl
+      DB_PASSWORD_FILE: /run/secrets/db_password
+      REDIS_HOST: redis
+    secrets: [db_password]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [frontend, backend]     # bridge between nginx and the data layer
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  db:
+    image: postgres:16.4-alpine
+    environment:
+      POSTGRES_DB: shorturl
+      POSTGRES_USER: shorturl
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes:
+      - db-data:/var/lib/postgresql/data   # data survives "down"
+    networks: [backend]                    # no ports: unreachable from outside
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  redis:
+    image: redis:7.4-alpine
+    # It is a cache: cap memory and evict least-recently-used keys
+    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  adminer:
+    image: adminer:4.8.1
+    profiles: ["debug"]                    # only starts with --profile debug
+    ports:
+      - "127.0.0.1:8081:8080"              # bound to localhost only
+    networks: [backend]
+
+secrets:
+  db_password:
+    file: ./secrets/db_password.txt
+
+networks:
+  frontend:
+  backend:
+
+volumes:
+  db-data:

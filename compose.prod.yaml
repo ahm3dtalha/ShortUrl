@@ -1,0 +1,24 @@
+# Prod: docker compose -f compose.yaml -f compose.prod.yaml up -d
+# (listing files explicitly means compose.override.yaml is NOT loaded)
+services:
+  nginx:
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 64M }
+  app:
+    image: ${APP_IMAGE:?set APP_IMAGE in .env, e.g. myregistry/shorturl-app:1.0}
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "0.50", memory: 256M }
+  db:
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
+  redis:
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 128M }

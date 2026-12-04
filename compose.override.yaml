@@ -1,0 +1,13 @@
+# Dev only: merged automatically by "docker compose up"
+services:
+  app:
+    build: ./app                 # dev builds locally; prod pulls a ready image
+    ports:
+      - "8000:8000"              # direct access for debugging
+    develop:
+      watch:
+        - action: sync+restart   # copy code and restart gunicorn
+          path: ./app/app.py
+          target: /app/app.py
+        - action: rebuild        # dependencies changed: rebuild the image
+          path: ./app/requirements.txt
